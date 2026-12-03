@@ -1,0 +1,12 @@
+{
+  "name": "landsoul-requests",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "observability": {"enabled": false},
+  "vars": {
+    "TELEGRAM_CHAT_ID": "-5303355401",
+    "ALLOWED_ORIGIN": "https://passion-cappy.github.io",
+    "TURNSTILE_HOSTNAME": "passion-cappy.github.io"
+  },
+  "ratelimits": [{"name":"FORM_LIMIT","namespace_id":"531001","simple":{"limit":3,"period":60}}]
+}

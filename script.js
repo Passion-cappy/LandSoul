@@ -142,67 +142,35 @@ document.addEventListener("DOMContentLoaded", () => {
   // ==========================================
   // 5. Відправка форми в Telegram
   // ==========================================
-  const TELEGRAM_BOT_TOKEN = "8794694043:AAElzCu7ZZKIOORhi1Rums24bL08dBJAGXo";
-  const TELEGRAM_CHAT_ID = "-5303355401"; // Новий ID вашої групи
-
-  if (leadForm) {
-    leadForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-
-      const submitBtn = leadForm.querySelector(".btn-submit");
-      const originalBtnText = submitBtn ? submitBtn.textContent : "Надіслати";
-
-      if (submitBtn) {
-        submitBtn.textContent = "Надсилання...";
-        submitBtn.disabled = true;
-      }
-
-      // Збір даних із полів форми
-      const name = document.getElementById("modal-name")?.value || "Не вказано";
-      const phone = document.getElementById("modal-phone")?.value || "Не вказано";
-      const email = document.getElementById("modal-email")?.value || "Не вказано";
-      const message = document.getElementById("modal-message")?.value || "Без опису";
-
-      // Формування структурованого тексту для Telegram
-      const text = `
-🔥 <b>Нова заявка з сайту LandSoul!</b>
-
-👤 <b>Ім'я:</b> ${name}
-📞 <b>Телефон:</b> ${phone}
-📧 <b>Email:</b> ${email}
-📝 <b>Проєкт:</b> ${message}
-      `;
-
-      try {
-        const response = await fetch(
-          `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              chat_id: TELEGRAM_CHAT_ID,
-              text: text,
-              parse_mode: "HTML",
-            }),
-          }
-        );
-
-        if (response.ok) {
-          alert("Дякуємо! Ваша заявка прийнята. Ми зв'яжемося з вами найближчим часом.");
-          leadForm.reset();
-          closeModal();
-        } else {
-          alert("Помилка відправки. Перевірте, чи додано бота у групу та чи є у нього права адміністратора.");
-        }
-      } catch (error) {
-        console.error("Помилка мережі при відправці заявки:", error);
-        alert("Виникла помилка мережі. Спробуйте ще раз.");
-      } finally {
-        if (submitBtn) {
-          submitBtn.textContent = originalBtnText;
-          submitBtn.disabled = false;
-        }
-      }
-    });
-  }
+  const config = window.LANDSOUL_FORM;
+  let widget;
+  window.landSoulTurnstileReady = () => {
+    if (config?.sitekey) widget = turnstile.render('#landsoul-turnstile', {sitekey:config.sitekey,action:'lead'});
+  };
+  if (leadForm) leadForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn=leadForm.querySelector('.btn-submit');
+    const output=document.getElementById('landsoul-result');
+    if (!config?.endpoint || widget===undefined || !window.turnstile) {output.textContent='Форма ще налаштовується. Зателефонуйте нам.';return;}
+    const token=turnstile.getResponse(widget);
+    if (!token) {output.textContent='Будь ласка, пройдіть перевірку безпеки.';return;}
+    btn.disabled=true; output.textContent='Надсилаємо…';
+    try {
+      const response=await fetch(config.endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        name:document.getElementById('modal-name').value,
+        phone:document.getElementById('modal-phone').value,
+        email:document.getElementById('modal-email').value,
+        message:document.getElementById('modal-message').value,
+        turnstileToken:token
+      }),signal:AbortSignal.timeout(20000)});
+      const result=await response.json();
+      if (response.ok && result.ok) {output.textContent=`Дякуємо! Заявку #${result.id} прийнято.`;leadForm.reset();}
+      else if(response.status===429) output.textContent='Забагато спроб. Зачекайте хвилину.';
+      else if(response.status===400) output.textContent='Перевірте ім’я, телефон та довжину опису.';
+      else if(response.status===403) output.textContent='Перевірка безпеки не пройдена. Спробуйте ще раз.';
+      else if(result.uncertain) output.textContent='Не вдалося підтвердити доставку. Заявка могла надійти. Зателефонуйте нам перед повторним надсиланням.';
+      else output.textContent='Форма тимчасово недоступна. Спробуйте пізніше або зателефонуйте нам.';
+    } catch {output.textContent='Немає підтвердження доставки. Заявка могла надійти. Зателефонуйте нам перед повторним надсиланням.';}
+    finally {btn.disabled=false;turnstile.reset(widget);}
+  });
 });
