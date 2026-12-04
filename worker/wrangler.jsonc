@@ -8,5 +8,7 @@
     "ALLOWED_ORIGIN": "https://passion-cappy.github.io",
     "TURNSTILE_HOSTNAME": "passion-cappy.github.io"
   },
-  "ratelimits": [{"name":"FORM_LIMIT","namespace_id":"531001","simple":{"limit":3,"period":60}}]
+  "ratelimits": [{"name":"FORM_LIMIT","namespace_id":"531001","simple":{"limit":3,"period":60}}],
+  "durable_objects": {"bindings":[{"name":"LEAD_COUNTER","class_name":"LeadCounter"}]},
+  "migrations": [{"tag":"lead-counter-v1","new_sqlite_classes":["LeadCounter"]}]
 }

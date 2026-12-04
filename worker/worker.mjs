@@ -1,3 +1,5 @@
+export {LeadCounter} from './lead-counter.mjs';
+
 const enc = new TextEncoder();
 export const statuses = ['🆕 Нова заявка','📞 Очікуємо на результат','📅 Очікуємо початку робіт','🌿 Працюємо над ділянкою','✅ Роботи завершено','❌ Відмова клієнта'];
 const actions = {take:[0,1,'🙋 Взяти заявку'],agree:[1,2,'🤝 Домовились'],reject:[1,5,'❌ Клієнту не підійшло'],release:[1,0,'↩️ Звільнити заявку'],start:[2,3,'🌿 Розпочати роботи'],finish:[3,4,'✅ Завершити роботи'],reopen:[4,3,'🔄 Повернути до роботи'],restore:[5,1,'🔄 Відновити заявку']};
@@ -107,14 +109,22 @@ export default {async fetch(req,env) {
   if(req.method==='OPTIONS')return reply(204,undefined);
   if(req.method!=='POST')return reply(405,{ok:false});
   if(!req.headers.get('Content-Type')?.startsWith('application/json'))return reply(415,{ok:false});
-  if(!env.FORM_LIMIT || !env.TELEGRAM_BOT_TOKEN || !env.CALLBACK_SIGNING_SECRET || !env.TURNSTILE_SECRET_KEY)return reply(503,{ok:false});
+  if(!env.FORM_LIMIT || !env.LEAD_COUNTER || !env.TELEGRAM_BOT_TOKEN || !env.CALLBACK_SIGNING_SECRET || !env.TURNSTILE_SECRET_KEY)return reply(503,{ok:false});
   let d;
   try{if(!(await env.FORM_LIMIT.limit({key:req.headers.get('CF-Connecting-IP')||'unknown'})).success)return reply(429,{ok:false});d=validate(await body(req,16384));}catch{return reply(400,{ok:false});}
   try{
     const r=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:env.TURNSTILE_SECRET_KEY,response:d.turnstileToken,remoteip:req.headers.get('CF-Connecting-IP')}),signal:AbortSignal.timeout(9000)});
     const v=await r.json();if(!r.ok||!v.success||v.hostname!==env.TURNSTILE_HOSTNAME||v.action!=='lead')return reply(403,{ok:false});
   }catch{return reply(503,{ok:false});}
-  const id=crypto.randomUUID().replaceAll('-','').toUpperCase();
+  let id;
+  try {
+    const counter = env.LEAD_COUNTER.getByName('landsoul-leads');
+    const response = await counter.fetch('https://counter.internal/next', {method:'POST'});
+    if (!response.ok) return reply(503,{ok:false});
+    const {number} = await response.json();
+    if (!Number.isSafeInteger(number) || number < 1) return reply(503,{ok:false});
+    id = String(number);
+  } catch { return reply(503,{ok:false}); }
   const text=card(d,id);
   const reply_markup=await buttons(env,0,text,0,'0',0);
   try{

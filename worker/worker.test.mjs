@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import worker,{transition,validate,escapeHTML,buttons,card} from './worker.mjs';
-const env={TELEGRAM_CHAT_ID:'-5303355401',TELEGRAM_BOT_TOKEN:'42:test-only',CALLBACK_SIGNING_SECRET:'mock-signing-secret',TELEGRAM_WEBHOOK_SECRET:'mock-webhook-secret',TURNSTILE_SECRET_KEY:'mock-turnstile-secret',TURNSTILE_HOSTNAME:'example.test',ALLOWED_ORIGIN:'https://example.test',FORM_LIMIT:{limit:async()=>({success:true})}};
+import worker,{LeadCounter,transition,validate,escapeHTML,buttons,card} from './worker.mjs';
+const env={TELEGRAM_CHAT_ID:'-5303355401',TELEGRAM_BOT_TOKEN:'42:test-only',CALLBACK_SIGNING_SECRET:'mock-signing-secret',TELEGRAM_WEBHOOK_SECRET:'mock-webhook-secret',TURNSTILE_SECRET_KEY:'mock-turnstile-secret',TURNSTILE_HOSTNAME:'example.test',ALLOWED_ORIGIN:'https://example.test',FORM_LIMIT:{limit:async()=>({success:true})},LEAD_COUNTER:{getByName:()=>({fetch:async()=>Response.json({number:1})})}};
 const d={name:'Тест <&>',phone:'+38 (067) 123-45-67',email:'',message:'Опис',turnstileToken:'mock'};
 test('all transitions, release and ownership',()=>{
   let n=transition(0,'0','take',123);assert.deepEqual(n,{s:1,owner:'123'});
@@ -21,10 +21,25 @@ test('request protection and mocked form delivery',async()=>{
     assert.equal((await worker.fetch(req(d,'https://evil.test'),env)).status,403);
     assert.equal((await worker.fetch(req({...d,name:''}),env)).status,400);
     assert.equal(calls.length,0);
-    const r=await worker.fetch(req(),env);assert.equal(r.status,200);assert.equal((await r.json()).ok,true);assert.equal(calls.length,2);assert.match(calls[1].body.text,/&lt;&amp;&gt;/);
+    const r=await worker.fetch(req(),env);assert.equal(r.status,200);assert.deepEqual(await r.json(),{ok:true,id:'1'});assert.equal(calls.length,2);assert.match(calls[1].body.text,/&lt;&amp;&gt;/);
+    assert.match(calls[1].body.text,/LandSoul · #1\n/);
     assert.equal(calls[1].body.reply_markup.inline_keyboard[0][0].text,'🙋 Взяти заявку');
     assert.equal((await worker.fetch(new Request('https://worker.test/telegram/webhook',{method:'POST',body:'{}'}),env)).status,403);
   }finally{globalThis.fetch=original;}
+});
+
+test('the counter starts at 1 and resumes from its only stored value', async () => {
+  const kv = new Map();
+  const state = {storage: {
+    kv: {get: key => kv.get(key), put: (key, value) => kv.set(key, value)},
+    transactionSync: fn => fn(),
+  }};
+  const request = () => new Request('https://counter.internal/next', {method:'POST'});
+  const counter = new LeadCounter(state);
+  const results = await Promise.all([counter.fetch(request()), counter.fetch(request())]);
+  assert.deepEqual(await Promise.all(results.map(r=>r.json())), [{number:1},{number:2}]);
+  assert.deepEqual(await (await new LeadCounter(state).fetch(request())).json(), {number:3});
+  assert.deepEqual([...kv], [['last',3]]);
 });
 test('callbacks edit same card, outsiders only popup; forged/stale blocked',async()=>{
   const original=globalThis.fetch;const calls=[];
